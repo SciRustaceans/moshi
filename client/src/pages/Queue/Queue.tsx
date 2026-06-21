@@ -136,7 +136,20 @@ export const Queue: FC = () => {
         {isImageMode ?
           <ImageGallery numImages={9} size={110} paramsSetter={modelParams.setImageUrl} clickAction={onConnect}></ImageGallery>
           :
-          <Button onClick={async () => await onConnect()}>Connect</Button>}
+          <div className="flex flex-col items-center gap-3">
+            <label className="flex flex-col items-center text-sm">
+              <span className="mb-1">Your name (Moshi will greet you)</span>
+              <input
+                type="text"
+                value={modelParams.name}
+                onChange={(e) => modelParams.setName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { onConnect(); } }}
+                placeholder="e.g. Maria"
+                className="bg-black border border-white text-white text-center px-2 py-1 outline-none"
+              />
+            </label>
+            <Button onClick={async () => await onConnect()}>Connect</Button>
+          </div>}
       </div>
       <div className="flex flex-grow justify-center items-center flex-col">
         <>

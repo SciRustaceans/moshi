@@ -16,6 +16,7 @@ export const ModelParams: FC<ModelParamsProps> = ({
   repetitionPenalty,
   repetitionPenaltyContext,
   imageResolution,
+  name,
   setTextTemperature,
   setTextTopk,
   setAudioTemperature,
@@ -24,6 +25,7 @@ export const ModelParams: FC<ModelParamsProps> = ({
   setRepetitionPenalty,
   setRepetitionPenaltyContext,
   setImageResolution,
+  setName,
   resetParams,
   isConnected,
   isImageMode,
@@ -33,6 +35,11 @@ export const ModelParams: FC<ModelParamsProps> = ({
     <div className=" p-2 mt-6 self-center flex flex-col text-white items-center text-center">
       <table>
         <tbody>
+          <tr>
+            <td>Your name:</td>
+            <td className="w-24 text-center"></td>
+            <td className="p-2"><input className="text-black px-1 align-middle" disabled={isConnected} type="text" id="greet-name" name="greet-name" placeholder="(optional)" value={name} onChange={e => setName(e.target.value)} /></td>
+          </tr>
           <tr>
             <td>Text temperature:</td>
             <td className="w-12 text-center">{textTemperature}</td>

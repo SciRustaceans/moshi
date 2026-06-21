@@ -62,6 +62,7 @@ const buildURL = ({
   url.searchParams.append("pad_mult", params.padMult.toString());
   url.searchParams.append("text_seed", textSeed.toString());
   url.searchParams.append("audio_seed", audioSeed.toString());
+  url.searchParams.append("name", params.name || "");
   url.searchParams.append("repetition_penalty_context", params.repetitionPenaltyContext.toString());
   url.searchParams.append("repetition_penalty", params.repetitionPenalty.toString());
   // Add image params if given
@@ -104,6 +105,10 @@ export const Conversation: FC<ConversationProps> = ({
   const [videoURL, setVideoURL] = useState<string>("");
   const [audioURL, setAudioURL] = useState<string>("");
   const [isOver, setIsOver] = useState(false);
+  // Flips true once the audio worklet has actually started playing the
+  // greeting (first audio drained from the jitter buffer). With isConnected
+  // it gates the reveal so the page lands together with the audio.
+  const [isAudioReady, setIsAudioReady] = useState(false);
   const modelParams = useModelParams(params);
   const micDuration = useRef<number>(0);
   const actualAudioPlayed = useRef<number>(0);
@@ -267,6 +272,15 @@ export const Conversation: FC<ConversationProps> = ({
         }
       }>
         <div>
+          {!isOver && !(isConnected && isAudioReady) && (
+            <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black text-white text-center p-4">
+              <h1 className="text-2xl" style={{ letterSpacing: "5px" }}>Moshi</h1>
+              <p className="text-lg animate-pulse">Connecting to Moshi...</p>
+              {isWaitingForHandshake && (
+                <span className="text-sm italic">Waiting for a slot, this gpu might be busy.</span>
+              )}
+            </div>
+          )}
           <div className="main-grid h-screen max-h-screen w-screen p-4 max-w-96 md:max-w-screen-lg m-auto">
             <div className="controls text-center flex justify-center items-center gap-2">
               {isOver && !isBypass && (
@@ -321,6 +335,7 @@ export const Conversation: FC<ConversationProps> = ({
               <ServerAudio
                 imageUrl={params.imageUrl}
                 copyCanvasRef={canvasRef}
+                onPlaybackStart={() => setIsAudioReady(true)}
                 setGetAudioStats={(callback: () => AudioStats) =>
                   (getAudioStats.current = callback)
                 }

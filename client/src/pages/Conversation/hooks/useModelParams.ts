@@ -23,6 +23,7 @@ export type ModelParamsValues = {
   imageResolution: number,
   imageUrl: string | undefined,
   displayColor: boolean,
+  name: string,
 };
 
 type useModelParamsArgs = Partial<ModelParamsValues>;
@@ -39,6 +40,7 @@ export const useModelParams = (params?: useModelParamsArgs) => {
   const [imageResolution, setImageResolutionBase] = useState(params?.imageResolution || DEFAULT_IMAGE_RESOLUTION);
   const [imageUrl, setImageUrlBase] = useState(params?.imageUrl || DEFAULT_IMAGE_URL);
   const [displayColor, setDisplayColorBase] = useState<boolean>(params?.displayColor == undefined ? DEFAULT_DISPLAY_COLOR : params?.displayColor);
+  const [name, setNameBase] = useState<string>(params?.name || "");
 
   const resetParams = useCallback(() => {
     setTextTemperatureBase(DEFAULT_TEXT_TEMPERATURE);
@@ -50,7 +52,8 @@ export const useModelParams = (params?: useModelParamsArgs) => {
     setRepetitionPenaltyContextBase(DEFAULT_REPETITION_PENALTY_CONTEXT);
     setImageResolutionBase(DEFAULT_IMAGE_RESOLUTION);
     setImageUrlBase(DEFAULT_IMAGE_URL);
-    setDisplayColorBase(DEFAULT_DISPLAY_COLOR)
+    setDisplayColorBase(DEFAULT_DISPLAY_COLOR);
+    setNameBase("")
   }, [
     setTextTemperatureBase,
     setTextTopkBase,
@@ -61,7 +64,8 @@ export const useModelParams = (params?: useModelParamsArgs) => {
     setRepetitionPenaltyContextBase,
     setImageResolutionBase,
     setImageUrlBase,
-    setDisplayColorBase
+    setDisplayColorBase,
+    setNameBase
   ]);
 
   const setTextTemperature = useCallback((value: number) => {
@@ -111,6 +115,9 @@ export const useModelParams = (params?: useModelParamsArgs) => {
   const setDisplayColor = useCallback((value: boolean) => {
     setDisplayColorBase(value);
   }, []);
+  const setName = useCallback((value: string) => {
+    setNameBase(value);
+  }, []);
   return {
     textTemperature,
     textTopk,
@@ -122,6 +129,7 @@ export const useModelParams = (params?: useModelParamsArgs) => {
     imageResolution,
     imageUrl,
     displayColor,
+    name,
     setTextTemperature,
     setTextTopk,
     setAudioTemperature,
@@ -132,6 +140,7 @@ export const useModelParams = (params?: useModelParamsArgs) => {
     setImageUrl,
     setImageResolution,
     setDisplayColor,
+    setName,
     resetParams,
   }
 }

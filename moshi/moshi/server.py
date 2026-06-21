@@ -23,6 +23,7 @@ import torch
 from .client_utils import log
 from .models import loaders, MimiModel, LMModel, LMGen
 from .run_inference import get_condition_tensors
+from .greeting import GreetingPrimer, arm_from_request
 
 
 def seed_all(seed):
@@ -34,6 +35,39 @@ def seed_all(seed):
     np.random.seed(seed)
     torch.backends.cudnn.deterministic = False
     torch.backends.cudnn.benchmark = False
+
+
+
+
+# repetition penalty for the TEXT stream (CTRL-style), added for greet_kv demo
+class TextRepetitionPenalizer:
+    PAD_IDS = (0, 3)
+    def __init__(self, penalty=1.0, context=64):
+        self.penalty = float(penalty)
+        self.context = int(context)
+        self.history = []
+    def reset(self, penalty=None, context=None):
+        if penalty is not None:
+            self.penalty = float(penalty)
+        if context is not None:
+            self.context = int(context)
+        self.history = []
+    def logits_hook(self, text_logits):
+        if self.penalty == 1.0 or not self.history:
+            return
+        ctx = self.history[-self.context:]
+        if not ctx:
+            return
+        idx = torch.tensor(sorted(set(ctx)), device=text_logits.device, dtype=torch.long)
+        flat = text_logits.view(-1, text_logits.shape[-1])
+        sel = flat[:, idx]
+        sel = torch.where(sel > 0, sel / self.penalty, sel * self.penalty)
+        flat[:, idx] = sel
+    def record(self, text_token):
+        t = int(text_token[0].item())
+        if t in self.PAD_IDS:
+            return
+        self.history.append(t)
 
 
 @dataclass
@@ -50,7 +84,17 @@ class ServerState:
         self.mimi = mimi
         self.text_tokenizer = text_tokenizer
         condition_tensors = get_condition_tensors(model_type, lm, batch_size=1, cfg_coef=cfg_coef)
-        self.lm_gen = LMGen(lm, cfg_coef=cfg_coef, condition_tensors=condition_tensors, **kwargs)
+        self.greeter = GreetingPrimer(text_tokenizer, device)
+        self.penalizer = TextRepetitionPenalizer(penalty=1.0, context=64)
+
+        def _text_hook(text_token):
+            self.greeter.hook(text_token)
+            self.penalizer.record(text_token)
+
+        self.lm_gen = LMGen(lm, cfg_coef=cfg_coef, condition_tensors=condition_tensors,
+                            on_text_hook=_text_hook,
+                            on_text_logits_hook=self.penalizer.logits_hook, **kwargs)
+        self._dec_defaults = dict(temp=self.lm_gen.temp, temp_text=self.lm_gen.temp_text, top_k_text=self.lm_gen.top_k_text)
 
         self.device = device
         self.frame_size = int(self.mimi.sample_rate / self.mimi.frame_rate)
@@ -78,7 +122,7 @@ class ServerState:
         opus_writer: sphn.OpusStreamWriter
     ):
         assert tokens.shape[1] == self.lm_gen.lm_model.dep_q + 1
-        main_pcm = self.mimi.decode(tokens[:, 1:])
+        main_pcm = self.mimi.decode(tokens[:, 1:].clamp(min=0))
         main_pcm = main_pcm.cpu()
         opus_bytes = opus_writer.append_pcm(main_pcm[0, 0].numpy())
         if len(opus_bytes) > 0:
@@ -151,6 +195,18 @@ class ServerState:
         finally:
             log("info", "connection closed")
 
+    def _prime_kv(self, name):
+        lm = self.lm_gen.lm_model
+        dep_q = lm.dep_q
+        n_user = lm.num_codebooks - dep_q - 1
+        device = self.device
+        user_in = torch.full((1, n_user, 1), -1, dtype=torch.long, device=device)
+        dep_repl = torch.full((1, dep_q, 1), -1, dtype=torch.long, device=device)
+        from .greeting import P as _P
+        for _ in range(_P):
+            _ = self.lm_gen.step(user_in, depformer_replace_tokens=dep_repl)
+        log("info", "kv prime done name=%r frames=%d" % (name, _P))
+
     async def handle_chat(self, request):
         ws = web.WebSocketResponse()
         await ws.prepare(request)
@@ -162,8 +218,41 @@ class ServerState:
             opus_reader = sphn.OpusStreamReader(self.mimi.sample_rate)
             self.mimi.reset_streaming()
             self.lm_gen.reset_streaming()
-            # Send the handshake.
+            q = request.query
+            import math as _math
+            def _qf(k, d):
+                try:
+                    v = float(q[k])
+                    return v if _math.isfinite(v) else d
+                except Exception:
+                    return d
+            def _qi(k, d):
+                try:
+                    return int(float(q[k]))
+                except Exception:
+                    return d
+            self.lm_gen.temp = self._dec_defaults["temp"]
+            self.lm_gen.temp_text = self._dec_defaults["temp_text"]
+            self.lm_gen.top_k_text = self._dec_defaults["top_k_text"]
+            _DEMO_RP = 1.3
+            _rp = _qf("repetition_penalty", _DEMO_RP)
+            if _rp <= 1.0:
+                _rp = _DEMO_RP
+            self.penalizer.reset(penalty=_rp, context=_qi("repetition_penalty_context", 64))
+            if "temp_text" in q:
+                self.lm_gen.temp_text = _qf("temp_text", self.lm_gen.temp_text)
+            if "temp" in q:
+                self.lm_gen.temp = _qf("temp", self.lm_gen.temp)
+            if "top_k_text" in q:
+                self.lm_gen.top_k_text = _qi("top_k_text", self.lm_gen.top_k_text)
+            log("info", "decode cfg rep_pen=%.3f ctx=%d temp_text=%.3f temp=%.3f top_k_text=%d" % (
+                self.penalizer.penalty, self.penalizer.context,
+                self.lm_gen.temp_text, self.lm_gen.temp, self.lm_gen.top_k_text))
+            name = arm_from_request(self.greeter, request, log)
             await ws.send_bytes(b"\x00")
+            if name:
+                self._prime_kv(name)
+                self.penalizer.history = []
             await self.recv_loop(ws, opus_reader, opus_writer)
         log("info", "done with connection")
         return ws

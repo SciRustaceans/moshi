@@ -15,6 +15,7 @@ export type AudioStats = {
 
 type useServerAudioArgs = {
   setGetAudioStats?: (getAudioStats: () => AudioStats) => void;
+  onPlaybackStart?: () => void;
 };
 
 type WorkletStats = {
@@ -25,7 +26,7 @@ type WorkletStats = {
   maxDelay: number;
 };
 
-export const useServerAudio = ({setGetAudioStats}: useServerAudioArgs) => {
+export const useServerAudio = ({setGetAudioStats, onPlaybackStart}: useServerAudioArgs) => {
   const { socket  } = useSocketContext();
   const {startRecording, stopRecording, audioContext, worklet, micDuration, actualAudioPlayed } =
     useMediaContext();
@@ -36,6 +37,7 @@ export const useServerAudio = ({setGetAudioStats}: useServerAudioArgs) => {
   const [hasCriticalDelay, setHasCriticalDelay] = useState(false);
   const totalAudioMessages = useRef(0);
   const receivedDuration = useRef(0);
+  const playbackStartedRef = useRef(false);
   const workletStats = useRef<WorkletStats>({
     totalAudioPlayed: 0,
     actualAudioPlayed: 0,
@@ -55,8 +57,14 @@ export const useServerAudio = ({setGetAudioStats}: useServerAudioArgs) => {
     (event: MessageEvent<WorkletStats>) => {
       workletStats.current = event.data;
       actualAudioPlayed.current = workletStats.current.actualAudioPlayed;
+      // The worklet has started actually playing audio out of its jitter buffer.
+      // Fire once so the UI reveals exactly as the greeting becomes audible.
+      if (!playbackStartedRef.current && workletStats.current.actualAudioPlayed > 0) {
+        playbackStartedRef.current = true;
+        onPlaybackStart?.();
+      }
     },
-    [],
+    [onPlaybackStart],
   );
   worklet.current.port.onmessage = onWorkletMessage;
 

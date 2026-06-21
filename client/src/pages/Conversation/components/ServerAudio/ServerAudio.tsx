@@ -6,10 +6,12 @@ type ServerAudioProps = {
   setGetAudioStats: (getAudioStats: () => AudioStats) => void;
   imageUrl: string | undefined;
   copyCanvasRef?: React.RefObject<HTMLCanvasElement>;
+  onPlaybackStart?: () => void;
 };
-export const ServerAudio: FC<ServerAudioProps> = ({ setGetAudioStats, imageUrl, copyCanvasRef }) => {
+export const ServerAudio: FC<ServerAudioProps> = ({ setGetAudioStats, imageUrl, copyCanvasRef, onPlaybackStart }) => {
   const { analyser, hasCriticalDelay, setHasCriticalDelay } = useServerAudio({
     setGetAudioStats,
+    onPlaybackStart,
   });
   const containerRef = useRef<HTMLDivElement>(null);
   return (
